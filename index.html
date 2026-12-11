@@ -46,7 +46,7 @@ textarea{width:100%;min-height:150px;margin-top:8px;background:#111;color:#ddd;b
   <div class="trilha">EA FC 27 / Ultimate Team / Loja de tokens</div>
   <h1>Loja Barclaysmen Tier List</h1>
   <p class="desc">Em quem vale gastar os tokens? Toca numa carta e depois na faixa. Pra tirar, toca nela e depois no banco lá embaixo. No computador dá pra arrastar.</p>
-  <p class="desc">21 cartas. O número no canto da carta é o preço em tokens. Quando terminar, toca no botão verde <b>Salvar imagem e mandar</b> lá embaixo.</p>
+  <p class="desc">21 cartas. O número no canto da carta é o preço em tokens. Quando terminar, toca no botão verde <b>Salvar</b> lá embaixo. Dá pra voltar e mudar quantas vezes quiser, é só salvar de novo.</p>
 
   <div id="tiers"></div>
 
@@ -54,11 +54,13 @@ textarea{width:100%;min-height:150px;margin-top:8px;background:#111;color:#ddd;b
   <div class="slot" id="banco" data-t="banco"></div>
 
   <div class="acoes">
-    <button class="b verde" id="salvar">Salvar imagem e mandar</button>
+    <button class="b verde" id="nuvem">Salvar</button>
+    <button class="b" id="salvar">Baixar imagem</button>
     <button class="b" id="copiar">Copiar em texto</button>
     <button class="b" id="zerar">Começar de novo</button>
   </div>
   <div class="msg" id="msg" role="status"></div>
+  <div class="desc" id="ultimo"></div>
   <textarea id="txt" readonly aria-label="Resultado em texto"></textarea>
 </main>
 <script>
@@ -68,7 +70,14 @@ const TIERS = [["t1","Tem que ter"],["t2","Depende do time"],["t3","Até vai"],[
 const KEY = "tierlist-barclaysmen-2026-12";
 let estado = {};
 try { estado = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { estado = {}; }
-let sel = null;
+let sel = null, sujo = false;
+const SB = "https://siuwbulyltlggndghaqs.supabase.co/rest/v1/tierlist_salvos";
+const SBKEY = "sb_publishable_Az55ryjKxrUth1sXDs1Pnw_0yK3dy8j";
+const SLUG = "barclaysmen-2026-12";
+const HDR = { apikey: SBKEY, Authorization: "Bearer " + SBKEY, "Content-Type": "application/json" };
+const porId = Object.fromEntries(CARDS.map(c => [c.id, c]));
+function na(t) { return Object.keys(estado).filter(id => estado[id] === t && porId[id]).map(id => porId[id]); }
+function quando(s) { return new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
 const tiersEl = document.getElementById("tiers");
 tiersEl.innerHTML = TIERS.map(([id, nome]) =>
   `<div class="tier ${id}" data-t="${id}"><div class="lab">${nome}</div><div class="slot" data-t="${id}"></div></div>`).join("");
@@ -76,7 +85,8 @@ function salvar() { try { localStorage.setItem(KEY, JSON.stringify(estado)); } c
 function fmt(c) { return c.toLocaleString("pt-BR"); }
 function desenhar() {
   document.querySelectorAll(".slot").forEach(s => s.innerHTML = "");
-  for (const c of CARDS) {
+  const ordem = [...Object.keys(estado).filter(id => porId[id]).map(id => porId[id]), ...CARDS.filter(c => !estado[c.id])];
+  for (const c of ordem) {
     const lugar = estado[c.id] || "banco";
     const alvo = document.querySelector(`.slot[data-t="${lugar}"]`) || document.getElementById("banco");
     const b = document.createElement("button");
@@ -94,8 +104,8 @@ function desenhar() {
   document.getElementById("banco").classList.toggle("alvo", !!sel);
 }
 function mover(id, lugar) {
-  if (lugar === "banco") delete estado[id]; else estado[id] = lugar;
-  sel = null; salvar(); desenhar();
+  delete estado[id]; if (lugar !== "banco") estado[id] = lugar;
+  sel = null; sujo = true; salvar(); desenhar();
 }
 document.addEventListener("click", e => {
   const card = e.target.closest(".card");
@@ -116,12 +126,12 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && sel) { sel
 document.getElementById("zerar").addEventListener("click", () => {
   const m = document.getElementById("msg");
   if (m.dataset.conf !== "1") { m.textContent = "Toca de novo em Começar de novo pra apagar tudo."; m.dataset.conf = "1"; return; }
-  estado = {}; sel = null; salvar(); desenhar(); m.textContent = "Tudo de volta pro banco."; m.dataset.conf = "";
+  estado = {}; sel = null; sujo = true; salvar(); desenhar(); m.textContent = "Tudo de volta pro banco."; m.dataset.conf = "";
 });
 document.getElementById("copiar").addEventListener("click", async () => {
   const linhas = ["Tier List loja Barclaysmen", ""];
   for (const [id, nome] of TIERS) {
-    const nomes = CARDS.filter(c => estado[c.id] === id).map(c => c.n);
+    const nomes = na(id).map(c => c.n);
     linhas.push(nome.toUpperCase() + ": " + (nomes.join(", ") || "ninguém"));
   }
   const fora = CARDS.filter(c => !estado[c.id]).map(c => c.n);
@@ -141,7 +151,7 @@ function quebrar(ctx, texto, larg) {
 async function gerarImagem() {
   const W = 1200, LW = 180, CW = 102, CH = 139, TOPO = 80, POR = Math.floor((W - LW) / CW);
   const CORES = { t1: "#ff7f7f", t2: "#ffbf7f", t3: "#ffdf7f", t4: "#ffff7f" };
-  const grupos = TIERS.map(([id, nome]) => ({ id, nome, cartas: CARDS.filter(c => estado[c.id] === id) }));
+  const grupos = TIERS.map(([id, nome]) => ({ id, nome, cartas: na(id) }));
   const alturas = grupos.map(g => Math.max(1, Math.ceil(g.cartas.length / POR)) * CH);
   const H = TOPO + alturas.reduce((a, b) => a + b + 2, 0);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -180,7 +190,28 @@ document.getElementById("salvar").addEventListener("click", async () => {
   document.body.append(a); a.click(); a.remove();
   m.textContent = "Imagem salva. Agora é só mandar no WhatsApp.";
 });
+document.getElementById("nuvem").addEventListener("click", async () => {
+  const m = document.getElementById("msg"), bt = document.getElementById("nuvem");
+  if (!Object.keys(estado).length) { m.textContent = "Coloca pelo menos uma carta numa faixa antes."; return; }
+  bt.disabled = true; m.textContent = "Salvando...";
+  const itens = Object.keys(estado).filter(id => porId[id]).map(id => [id, estado[id]]);
+  try {
+    const r = await fetch(SB, { method: "POST", headers: { ...HDR, Prefer: "return=minimal" }, body: JSON.stringify({ slug: SLUG, estado: { itens } }) });
+    if (!r.ok) throw new Error(r.status);
+    sujo = false; m.textContent = "Salvo! Já chegou pro Geraldo.";
+    document.getElementById("ultimo").textContent = "Última versão salva: " + quando(new Date());
+  } catch (e) { m.textContent = "Não salvou (internet?). Tenta de novo."; }
+  bt.disabled = false;
+});
+window.addEventListener("beforeunload", e => { if (sujo) { e.preventDefault(); e.returnValue = ""; } });
 desenhar();
+fetch(SB + "?slug=eq." + encodeURIComponent(SLUG) + "&select=estado,criado_em&order=criado_em.desc&limit=1", { headers: HDR })
+  .then(r => r.json()).then(l => {
+    if (!Array.isArray(l) || !l.length) return;
+    const novo = {}; for (const [id, t] of (l[0].estado.itens || [])) if (porId[id]) novo[id] = t;
+    estado = novo; salvar(); desenhar();
+    document.getElementById("ultimo").textContent = "Última versão salva: " + quando(l[0].criado_em);
+  }).catch(() => {});
 }
 </script>
 </body>
