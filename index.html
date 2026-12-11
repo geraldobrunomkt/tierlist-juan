@@ -46,7 +46,7 @@ textarea{width:100%;min-height:150px;margin-top:8px;background:#111;color:#ddd;b
   <div class="trilha">EA FC 27 / Ultimate Team / Loja de tokens</div>
   <h1>Loja Barclaysmen Tier List</h1>
   <p class="desc">Em quem vale gastar os tokens? Toca numa carta e depois na faixa. Pra tirar, toca nela e depois no banco lá embaixo. No computador dá pra arrastar.</p>
-  <p class="desc">21 cartas. O número no canto da carta é o preço em tokens.</p>
+  <p class="desc">21 cartas. O número no canto da carta é o preço em tokens. Quando terminar, toca no botão verde <b>Salvar imagem e mandar</b> lá embaixo.</p>
 
   <div id="tiers"></div>
 
@@ -54,7 +54,8 @@ textarea{width:100%;min-height:150px;margin-top:8px;background:#111;color:#ddd;b
   <div class="slot" id="banco" data-t="banco"></div>
 
   <div class="acoes">
-    <button class="b verde" id="copiar">Copiar resultado</button>
+    <button class="b verde" id="salvar">Salvar imagem e mandar</button>
+    <button class="b" id="copiar">Copiar em texto</button>
     <button class="b" id="zerar">Começar de novo</button>
   </div>
   <div class="msg" id="msg" role="status"></div>
@@ -130,6 +131,54 @@ document.getElementById("copiar").addEventListener("click", async () => {
   const m = document.getElementById("msg");
   try { await navigator.clipboard.writeText(texto); m.textContent = "Copiado. É só colar no WhatsApp."; }
   catch (e) { ta.select(); m.textContent = "Não deu pra copiar sozinho: segura no texto abaixo e copia."; }
+});
+function carregar(src) { return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; }); }
+function quebrar(ctx, texto, larg) {
+  const pal = texto.split(" "); const linhas = []; let l = "";
+  for (const p of pal) { const t = l ? l + " " + p : p; if (ctx.measureText(t).width > larg && l) { linhas.push(l); l = p; } else l = t; }
+  if (l) linhas.push(l); return linhas;
+}
+async function gerarImagem() {
+  const W = 1200, LW = 180, CW = 102, CH = 139, TOPO = 80, POR = Math.floor((W - LW) / CW);
+  const CORES = { t1: "#ff7f7f", t2: "#ffbf7f", t3: "#ffdf7f", t4: "#ffff7f" };
+  const grupos = TIERS.map(([id, nome]) => ({ id, nome, cartas: CARDS.filter(c => estado[c.id] === id) }));
+  const alturas = grupos.map(g => Math.max(1, Math.ceil(g.cartas.length / POR)) * CH);
+  const H = TOPO + alturas.reduce((a, b) => a + b + 2, 0);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 34px Arial"; ctx.textBaseline = "middle";
+  ctx.fillText("Loja Barclaysmen Tier List", 20, TOPO / 2);
+  let y = TOPO;
+  for (let i = 0; i < grupos.length; i++) {
+    const g = grupos[i], h = alturas[i];
+    ctx.fillStyle = CORES[g.id]; ctx.fillRect(0, y, LW, h);
+    ctx.fillStyle = "#1a1a17"; ctx.fillRect(LW, y, W - LW, h);
+    ctx.fillStyle = "#333"; ctx.font = "bold 24px Arial"; ctx.textAlign = "center";
+    const ls = quebrar(ctx, g.nome, LW - 20);
+    ls.forEach((l, k) => ctx.fillText(l, LW / 2, y + h / 2 + (k - (ls.length - 1) / 2) * 28));
+    ctx.textAlign = "left";
+    for (let k = 0; k < g.cartas.length; k++) {
+      const im = await carregar(g.cartas[k].img);
+      ctx.drawImage(im, LW + (k % POR) * CW, y + Math.floor(k / POR) * CH, CW, CH);
+    }
+    y += h + 2;
+  }
+  return new Promise(ok => cv.toBlob(ok, "image/png"));
+}
+document.getElementById("salvar").addEventListener("click", async () => {
+  const m = document.getElementById("msg");
+  if (!CARDS.some(c => estado[c.id])) { m.textContent = "Coloca pelo menos uma carta numa faixa antes."; return; }
+  m.textContent = "Gerando a imagem...";
+  const blob = await gerarImagem();
+  const arq = new File([blob], "tierlist-barclaysmen.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [arq] })) {
+    try { await navigator.share({ files: [arq], title: "Minha tier list" }); m.textContent = "Pronto. Se não mandou, a imagem também dá pra salvar de novo."; return; }
+    catch (e) { if (e.name === "AbortError") { m.textContent = ""; return; } }
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = arq.name;
+  document.body.append(a); a.click(); a.remove();
+  m.textContent = "Imagem salva. Agora é só mandar no WhatsApp.";
 });
 desenhar();
 }
